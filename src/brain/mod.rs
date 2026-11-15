@@ -2,16 +2,11 @@
 //! (`StrategyV1Hook`, constructed in `src/lib.rs`). To write your own,
 //! change this module's files in place -- see SKILL.md.
 //!
-//! **Not a real trading strategy as shipped.** It started as
-//! `testperpv1`, a copy of `perpfundingv1` (same `EventHandler`/
-//! `StateHelper`/module shape, same `on_load`/message handling) whose
-//! `StateHelper::evaluate` is a real-transaction smoke test: bootstrap a
-//! Solend obligation, deposit a small amount of USDC, withdraw it, then
-//! do the same for Kamino. That proved the compiled Rust/WASM runtime
-//! (`Wallet` batching, the `on_account` subscription machinery,
-//! event-driven `evaluate()` dispatch) can send those transactions. See
-//! `state::TestPhase`'s doc comment for that state machine -- most
-//! strategies replace it.
+//! **Not a real trading strategy as shipped.** `state::StateHelper`
+//! holds a deliberately minimal skeleton: wallet/account tracking,
+//! `DexState`/`TradeRouter` wiring for spot trading (via
+//! `execute_spot_leg`, not yet called by anything), and an empty
+//! `evaluate_inner` stub -- see SKILL.md step 4 for what to add there.
 //!
 //! # Event flow
 //! ```text
@@ -21,10 +16,9 @@
 //! validator → Event::SlotStatus  → state.on_slot_status()
 //! Go brain  → stdin              → state.on_message()  (wallet key -- signs whatever
 //!                                   execute_spot_leg builds, once something calls it)
-//! state.evaluate() runs after every event -- epoch-boundary detection,
-//! `PerpRouter` feeding, and the assemble()/send loop (currently a
-//! no-op, see execute_spot_leg) happen there, gated on real wall-clock
-//! hours (`SystemTime::now()`), not a slot/commit cadence.
+//! state.evaluate() runs after every event -- this is where your own
+//! entry/exit decision logic goes (see `evaluate_inner`), gated on real
+//! wall-clock time (`SystemTime::now()`), not a slot/commit cadence.
 //! ```
 use crate::{
     brain::{

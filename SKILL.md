@@ -124,10 +124,10 @@ pub trait EventHandler {
    let b = brain::StrategyV1Hook::new(Rc::new(UnsafeCell::new(Parser::default())));
    ```
 4. **Write the actual strategy** in `src/brain/state.rs`:
-   - Strip out what you don't need from the example's `State`/
-     `StateHelper` (it carries Solend/Kamino/Phoenix basis-trade legs,
-     LST-loop projection logging, and a real-tx smoke-test state machine -
-     `TestPhase` — none of which your strategy necessarily needs).
+   - The example `State`/`StateHelper` is already a minimal skeleton
+     (wallet/account tracking, `DexState`/`TradeRouter` wiring, an
+     empty `evaluate_inner` stub) — add your own fields/logic to it
+     rather than starting from scratch.
    - Put your entry/exit decision logic in `evaluate_inner()` (or
      whatever you rename it to) — this runs after every event, see
      "Event flow" above.
