@@ -3,6 +3,7 @@ use crate::{
     brain::{
         Configuration,
         message::{CustomMessageInbound, CustomMessageOutbound},
+        slot_time::SlotTimeTracker,
     },
     catscope::witbot::shooter::{Header, Tokenaccountv1},
     drift_config,
@@ -19,14 +20,20 @@ use crate::{
         pricegraph::TradeRouter,
         router,
     },
-    trading_config,
+    trading_config, treasury,
     txview::TransactionList,
     util::{account_id_from_pubkey, rc_unlock},
-    wallet::{PriorityLevel, Wallet},
+    wallet::{PriorityLevel, TxFormat, Wallet},
 };
 use solana_sdk::pubkey::Pubkey;
 use solana_sdk::{clock::Slot, signature::Keypair, signer::Signer};
-use std::{cell::UnsafeCell, collections::VecDeque, rc::Rc};
+use std::{cell::UnsafeCell, collections::VecDeque, rc::Rc, sync::OnceLock, time::Instant};
+
+/// Monotonic milliseconds since the first call, for `SlotTimeTracker`.
+fn now_ms() -> f64 {
+    static ORIGIN: OnceLock<Instant> = OnceLock::new();
+    ORIGIN.get_or_init(Instant::now).elapsed().as_secs_f64() * 1000.0
+}
 
 /// Builds the 3-tier build-time liquidity router from `router_pools_config`
 /// (the `ROUTER_POOLS` snapshot embedded at compile time) -- copied
@@ -80,6 +87,9 @@ pub(crate) struct State {
     /// Bellman-Ford spot price graph, fed incrementally by `low_latency`/
     /// `CommitHook::on_account`.
     spot_router: TradeRouter,
+    /// Slot time and tx response time, reported every 1000 slots as
+    /// `SlotTime` messages -- see `brain::slot_time`.
+    slot_time: SlotTimeTracker,
 }
 
 impl Default for State {
@@ -90,6 +100,7 @@ impl Default for State {
             o_rc_keypair: None,
             o_dex: None,
             spot_router: TradeRouter::default(),
+            slot_time: SlotTimeTracker::default(),
         }
     }
 }
@@ -264,12 +275,27 @@ impl<'a> StateHelper<'a> {
         // Mirrors arbv1::state::on_load exactly (same
         // build_liquidity_router helper below).
         self.state.spot_router = TradeRouter::from_router(&build_liquidity_router());
+        if let Some(treasury) = treasury::config() {
+            treasury::limit_router(&treasury, &mut self.state.spot_router);
+        }
+        if let Some(keypair) = treasury::trading_keypair() {
+            self.set_wallet(Rc::new(UnsafeCell::new(keypair)));
+        }
         log_info!(": bot has been successfully uploaded to validator");
     }
 
     pub(crate) fn on_slot_status(&mut self, slot: Slot, status: SlotStatus) {
         if status == SlotStatus::Dead {
             log_info!(": slot {slot}; status dead");
+            return;
+        }
+        if let Some(report) = self.state.slot_time.on_slot(slot, now_ms()) {
+            match CustomMessageOutbound::try_from(simple_bot_wire::CustomMessageOutbound::SlotTime(
+                report,
+            )) {
+                Ok(msg) => self.q_msg.push_back(MessageSend::Custom(msg)),
+                Err(e) => log_error!("slot time report not sent: {e}"),
+            }
         }
     }
 
@@ -293,11 +319,12 @@ impl<'a> StateHelper<'a> {
     }
 
     pub(crate) fn mid_on_tx(&mut self, mut transaction_list: TransactionList) {
-        // This mode never sends a transaction -- nothing to correlate,
-        // just drain the iterator (matches ::State::mid_on_tx's
-        // own identical-purpose loop, rather than assuming it's safe to
-        // skip entirely).
-        while transaction_list.transaction().is_some() {}
+        // Matches signatures this bot sent (see evaluate_inner) to time
+        // how long each takes to show up in an update.
+        let now = now_ms();
+        while let Some((tx, _)) = transaction_list.transaction() {
+            self.state.slot_time.on_tx_seen(tx.signature, now);
+        }
     }
 
     pub(crate) fn evaluate(&mut self) {
@@ -335,6 +362,7 @@ impl<'a> StateHelper<'a> {
             match result {
                 Ok(_) => {
                     log_warn!("sent transaction {sig}");
+                    self.state.slot_time.on_tx_sent(sig.into(), now_ms());
                 }
                 Err(e) => log_error!("failed to send transaction {sig}: {e}"),
             }
@@ -349,6 +377,69 @@ impl<'a> StateHelper<'a> {
     /// Caps each report comfortably under `MESSAGE_MAX_SIZE` (4096
     /// bytes): `28 + 100*36 = 3628`.
     const ACCOUNT_USAGE_REPORT_MAX_ENTRIES: usize = 100;
+
+    /// Makes `rc_keypair` the key this bot signs and pays with: the trading
+    /// wallet flow deployed it with (`TRADING_WALLET_KEY`, from `on_load`), or
+    /// the one the Go brain sends (`CustomMessageInbound::Wallet`).
+    fn set_wallet(&mut self, rc_keypair: Rc<UnsafeCell<Keypair>>) {
+        let pubkey = rc_unlock(&rc_keypair).pubkey();
+        let account_id = account_id_from_pubkey(&pubkey);
+        log_warn!("got wallet keypair {} {}", pubkey, account_id);
+        self.wallet
+            .append_key(rc_keypair.clone(), self.graph)
+            .unwrap();
+        self.wallet.set_payer(account_id);
+        self.configuration.set(&rc_keypair);
+        self.state.o_rc_keypair.replace(KeypairExtra {
+            rc_keypair,
+            account_id,
+        });
+
+        // This wallet's own durable-nonce account (see
+        // `Wallet::send_bundler_pair`'s doc comment) --
+        // batched into the same subscribe_now call as
+        // everything else, not a separate round-trip.
+        let nonce_reqs: Vec<_> = self
+            .wallet
+            .nonce_subscribe_request(account_id)
+            .into_iter()
+            .collect();
+        let nonce_len = nonce_reqs.len();
+        let mut all_requests = nonce_reqs;
+
+        if let Some(t) = treasury::config() {
+            // Trading through a delegation (see `crate::treasury`): its
+            // spends need v1's 4 KB, and its vaults are where the bot's
+            // balances are (`treasury::position_owner`).
+            self.wallet.set_tx_format(TxFormat::V1);
+            if !authorizes(&t.rules, &pubkey) {
+                log_error!(
+                    "{pubkey} is not the authorizer of delegation {}: its spends will fail",
+                    t.delegation
+                );
+            }
+            let delegation = account_id_from_pubkey(&t.delegation);
+            let (sol, usdc) = (self.configuration.mint_sol, self.configuration.mint_usdc);
+            all_requests.extend(
+                [sol, usdc]
+                    .into_iter()
+                    .filter_map(|mint| self.wallet.ata_subscribe_request(delegation, mint)),
+            );
+        }
+
+        match SubscriptionQueue::subscribe_now(self.graph, all_requests) {
+            Ok(subs) => {
+                let mut it = subs.into_iter();
+                if let Some(sub) = (&mut it).take(nonce_len).next() {
+                    self.wallet.keep_nonce_subscription(sub);
+                }
+                self.wallet.keep_ata_subscriptions(it.collect());
+            }
+            Err(e) => {
+                log_error!("failed to batch-subscribe wallet authority accounts: {e}");
+            }
+        }
+    }
 
     /// Build and send a single spot swap leg (`mint_in` -> `mint_out`,
     /// `amount_in` raw units) through `TradeRouter`/`DexState`, onto the
@@ -430,6 +521,52 @@ impl<'a> StateHelper<'a> {
             mint_out,
             amount_in,
         );
+        if let Some(treasury) = treasury::config() {
+            // Trading through a delegation (see `crate::treasury`): each hop
+            // is a protocol spend from the delegation's vaults, spending
+            // what the previous hop is sure to have left there, so the whole
+            // route is one atomic group, and rolled back if any hop can't be
+            // built.
+            let checkpoint = self.wallet.queue_checkpoint();
+            self.wallet.begin_atomic_group();
+            let mut hop_amount = amount_in;
+            let mut result = Ok(());
+            for (i, hop) in route.hops.iter().enumerate() {
+                match dex.execute_treasury_hop(
+                    hop,
+                    hop_amount,
+                    &treasury,
+                    owner,
+                    self.state.last_slot,
+                    self.wallet,
+                ) {
+                    Ok(min_output) => {
+                        log_warn!(
+                            "  hop {i}: OK (treasury) dex={:?} pool={} {} -> {} amount_in={} min_out={}",
+                            hop.dex,
+                            hop.pool_id,
+                            hop.input_mint,
+                            hop.output_mint,
+                            hop_amount,
+                            min_output,
+                        );
+                        hop_amount = min_output;
+                    }
+                    Err(e) => {
+                        result = Err(format!(
+                            "hop {i}: FAILED (treasury) dex={:?} pool={} {} -> {}: {}",
+                            hop.dex, hop.pool_id, hop.input_mint, hop.output_mint, e,
+                        ));
+                        break;
+                    }
+                }
+            }
+            self.wallet.end_atomic_group();
+            if result.is_err() {
+                self.wallet.rollback_to(checkpoint);
+            }
+            return result;
+        }
         for (i, hop) in route.hops.iter().enumerate() {
             // `append_create_ata` (not `derive_ata`) -- a hop's
             // intermediate mint (unlike the route's overall input/output,
@@ -485,6 +622,13 @@ impl<'a> StateHelper<'a> {
 
 }
 
+/// Whether `pubkey`'s signature is one `rules` asks for.
+fn authorizes(rules: &[treasury::Rule], pubkey: &Pubkey) -> bool {
+    rules.iter().any(|rule| {
+        matches!(rule, treasury::Rule::Authorization { authorizer } if *authorizer == pubkey.to_bytes())
+    })
+}
+
 impl<'a> InboundMesasgeHandler<Configuration, CustomMessageInbound, CustomMessageOutbound>
     for StateHelper<'a>
 {
@@ -501,43 +645,12 @@ impl<'a> InboundMesasgeHandler<Configuration, CustomMessageInbound, CustomMessag
             MessageAction::Custom(x) => match x {
                 CustomMessageInbound::Blank => {}
                 CustomMessageInbound::Wallet(rc_keypair) => {
-                    let keypair = rc_unlock(&rc_keypair);
-                    let pubkey = keypair.pubkey();
-                    let account_id = account_id_from_pubkey(&pubkey);
-                    log_warn!("got wallet keypair {} {}", pubkey, account_id);
-                    self.wallet
-                        .append_key(rc_keypair.clone(), self.graph)
-                        .unwrap();
-                    self.wallet.set_payer(account_id);
-                    self.configuration.set(&rc_keypair);
-                    self.state.o_rc_keypair.replace(KeypairExtra {
-                        rc_keypair,
-                        account_id,
-                    });
-                    // This wallet's own durable-nonce account (see
-                    // `Wallet::send_bundler_pair`'s doc comment) --
-                    // batched into the same subscribe_now call as
-                    // everything else above, not a separate round-trip.
-                    let nonce_reqs: Vec<_> = self
-                        .wallet
-                        .nonce_subscribe_request(account_id)
-                        .into_iter()
-                        .collect();
-
-                    let nonce_len = nonce_reqs.len();
-                    let mut all_requests = Vec::with_capacity(nonce_len);
-                    all_requests.extend(nonce_reqs);
-
-                    match SubscriptionQueue::subscribe_now(self.graph, all_requests) {
-                        Ok(subs) => {
-                            let mut it = subs.into_iter();
-                            if let Some(sub) = (&mut it).take(nonce_len).next() {
-                                self.wallet.keep_nonce_subscription(sub);
-                            }
-                        }
-                        Err(e) => {
-                            log_error!("failed to batch-subscribe wallet authority accounts: {e}");
-                        }
+                    // flow's trading wallet, if there is one, is the only
+                    // key its delegation accepts.
+                    if treasury::trading_keypair().is_some() {
+                        log_warn!("ignoring wallet message: deployed with a trading wallet");
+                    } else {
+                        self.set_wallet(rc_keypair);
                     }
                 }
                 CustomMessageInbound::CommonBundlerTipUpdate(update) => {
@@ -614,5 +727,22 @@ impl<'a> CommitHook for StateHelper<'a> {
                 self.q_msg.push_back(MessageSend::CommonAddressUpdate(top));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_authorizer_authorizes() {
+        let (a, b) = (Pubkey::new_from_array([1; 32]), Pubkey::new_from_array([2; 32]));
+        let rules = [
+            treasury::Rule::BalanceConstraint { max_balance: 1 },
+            treasury::Rule::Authorization { authorizer: a.to_bytes() },
+        ];
+        assert!(authorizes(&rules, &a));
+        assert!(!authorizes(&rules, &b));
+        assert!(!authorizes(&[], &a));
     }
 }

@@ -73,18 +73,36 @@ impl MessageDeserializer for CustomMessageInbound {
     }
 }
 
-pub enum CustomMessageOutbound {
-    Blank,
+/// Outbound message, already encoded. The variants and their wire format
+/// live in the `simple-bot-wire` crate (`wire/`), which the browser module
+/// (`web/`) also uses to decode them. Add variants there, not here.
+///
+/// This is a local wrapper, not a re-export, because `MessageSerializer` is
+/// a catscope-rust-bot trait and the orphan rule forbids implementing it
+/// directly on another crate's type. The bytes are encoded once on
+/// construction, so `len()` and `serialize()` agree.
+#[derive(Default)]
+pub struct CustomMessageOutbound {
+    bytes: Vec<u8>,
+}
+
+impl TryFrom<simple_bot_wire::CustomMessageOutbound> for CustomMessageOutbound {
+    type Error = simple_bot_wire::WireError;
+    fn try_from(m: simple_bot_wire::CustomMessageOutbound) -> Result<Self, Self::Error> {
+        Ok(Self { bytes: m.encode()? })
+    }
 }
 
 impl MessageSerializer for CustomMessageOutbound {
     fn len(&self) -> usize {
-        0
+        self.bytes.len()
     }
     fn is_empty(&self) -> bool {
-        true
+        self.bytes.is_empty()
     }
-    fn serialize(&self, _buffer: &mut [u8]) {}
+    fn serialize(&self, buffer: &mut [u8]) {
+        buffer[..self.bytes.len()].copy_from_slice(&self.bytes);
+    }
 }
 
 #[cfg(test)]

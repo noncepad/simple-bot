@@ -1,0 +1,25 @@
+[package]
+name = "simple-bot-web"
+version = "0.1.0"
+edition = "2024"
+
+# Browser module. Build with:
+#   wasm-pack build web --target web
+# It must NOT depend on simple-bot or catscope-rust-bot, because their WIT
+# imports can't be satisfied in a browser. Only simple-bot-wire is shared.
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+simple-bot-wire = { path = "../wire" }
+# Pinned to the version solana-zk-sdk requires (=0.2.100, shared lockfile) and the wasm-bindgen CLI. They must match. If
+# you upgrade one, upgrade the other: `cargo install wasm-bindgen-cli
+# --version <same>`.
+wasm-bindgen = "=0.2.100"
+js-sys = "0.3.77"
+serde-wasm-bindgen = "0.6"
+web-sys = { version = "0.3.77", features = ["Document", "Element", "Node"] }
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = false

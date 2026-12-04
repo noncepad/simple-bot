@@ -1,0 +1,87 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>simple-bot web demo</title>
+  <style>
+    body { font: 14px system-ui, sans-serif; margin: 2rem; }
+    table { border-collapse: collapse; margin-top: .5rem; }
+    td, th { border: 1px solid #999; padding: .25rem .5rem; }
+    code { background: #eee; padding: 0 .25rem; }
+  </style>
+</head>
+<body>
+  <!-- Serve from web/ after `wasm-pack build web --target web`:
+       cd web && python3 -m http.server   then open /www/ -->
+  <button id="items">Send Items</button>
+  <button id="table">Send Table</button>
+  <button id="slot">Send SlotTime</button>
+  <button id="slot10">Send 10 SlotTime</button>
+  <div id="out"></div>
+
+  <script type="module">
+    import init, { OnUpdate } from "../pkg/simple_bot_web.js";
+
+    const out = document.getElementById("out");
+
+    // Called from wasm with Uint8Array[]
+    globalThis.Render = (items) => {
+      out.innerHTML = "<h3>Render</h3>" + items
+        .map((b) => `<div><code>${new TextDecoder().decode(b)}</code> (${b.length} bytes)</div>`)
+        .join("");
+    };
+
+    // Called from wasm with { title, columns, rows }
+    globalThis.RenderTable = (t) => {
+      const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
+      out.innerHTML = `<h3>${esc(t.title)}</h3><table><tr>${t.columns.map((c) => `<th>${esc(c)}</th>`).join("")}</tr>` +
+        t.rows.map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join("")}</tr>`).join("") + "</table>";
+    };
+
+    // Called from wasm with a detached <svg> it built itself
+    globalThis.RenderDraw = (svg) => {
+      svg.style.width = "400px";
+      svg.style.border = "1px solid #ccc";
+      out.replaceChildren(Object.assign(document.createElement("h3"), { textContent: "RenderDraw" }), svg);
+    };
+
+    await init();
+
+    // Hand-built wire bodies: [1][key][u16 LE value_len][value]
+    const u16 = (n) => [n & 0xff, n >> 8];
+    const kvp = (key, value) => new Uint8Array([1, key, ...u16(value.length), ...value]);
+    const enc = new TextEncoder();
+
+    document.getElementById("items").onclick = () => {
+      const items = ["alpha", "beta", "gamma"].map((s) => enc.encode(s));
+      const value = [...u16(items.length), ...items.flatMap((b) => [...u16(b.length), ...b])];
+      OnUpdate(kvp(10, value));
+    };
+    document.getElementById("table").onclick = () => {
+      const table = { title: "Pools", columns: ["mint", "price"], rows: [["SOL", "142.10"], ["JUP", "0.91"]] };
+      OnUpdate(kvp(11, [...enc.encode(JSON.stringify(table))]));
+    };
+
+    // SlotTime value (76 bytes, see wire/src/slot_time.rs):
+    // [start u64][end u64] 2 x [count u32][mean f64][median f64][stddev f64] [unseen u32]
+    const u32 = (x) => [...new Uint8Array(new Uint32Array([x]).buffer)];
+    const u64 = (x) => [...new Uint8Array(new BigUint64Array([BigInt(x)]).buffer)];
+    const f64 = (x) => [...new Uint8Array(new Float64Array([x]).buffer)];
+    const stats = (count, mean, median, sd) => [...u32(count), ...f64(mean), ...f64(median), ...f64(sd)];
+    let slot = 312_000;
+    const sendSlotTime = () => {
+      const slotMean = 390 + Math.random() * 40;
+      const txMean = 700 + Math.random() * 400;
+      OnUpdate(kvp(12, [
+        ...u64(slot), ...u64(slot + 1000),
+        ...stats(990 + Math.floor(Math.random() * 10), slotMean, slotMean - 6, 15 + Math.random() * 20),
+        ...stats(Math.floor(Math.random() * 20), txMean, txMean - 40, 60 + Math.random() * 80),
+        ...u32(Math.floor(Math.random() * 3)),
+      ]));
+      slot += 1000;
+    };
+    document.getElementById("slot").onclick = sendSlotTime;
+    document.getElementById("slot10").onclick = () => { for (let i = 0; i < 10; i++) sendSlotTime(); };
+  </script>
+</body>
+</html>

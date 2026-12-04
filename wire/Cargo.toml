@@ -1,0 +1,13 @@
+[package]
+name = "simple-bot-wire"
+version = "0.1.0"
+edition = "2024"
+
+# Shared wire format for CustomMessageOutbound. Used by both the bot
+# (wasm32-wasip2, via src/brain/message.rs) and the browser module
+# (wasm32-unknown-unknown, via web/). It must stay free of
+# catscope-rust-bot and any other WIT/WASI-bound dependency, because the
+# browser can't provide those imports.
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

@@ -1,17 +1,30 @@
 [package]
 name = "simple-bot"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 
 [lib]
 crate-type = ["cdylib"]
 
+[workspace]
+# wire/: CustomMessageOutbound wire format, shared by the bot and web/.
+# web/:  browser module (wasm32-unknown-unknown + wasm-bindgen). It's
+#        built with `wasm-pack build web --target web`, never by a plain
+#        `cargo build`, so it's left out of default-members.
+members = ["wire", "web"]
+default-members = ["."]
+
 [dependencies]
+simple-bot-wire = { path = "wire" }
 # v0.5.10-catscope carries the minimal root-level target/*.json fixtures
 # (see catscope-rust-bot's own commit bd0625c) build.rs needs -- earlier
 # tags predate that fix and have nothing for build.rs to read (no
 # contrib/ on this mirror, no target/*.json at the repo root either).
-catscope-rust-bot = { git = "https://github.com/noncepad/catscope-rust-bot.git", tag = "v0.5.29-catscope", default-features = false }
+#
+# TODO: back to a git tag before publishing -- v0.5.29-catscope has no
+# `treasury` module, which src/brain/state.rs needs; a build cloned from
+# GitHub has no ../catscope-rust-bot.
+catscope-rust-bot = { git = "https://git.noncepad.com/catscope-rust-bot.git", tag = "v0.6.0-catscope", default-features = false }
 #catscope-rust-bot = { path = "../catscope-rust-bot", default-features = false }
 # Versions mirror catscope-rust-bot's own Cargo.toml exactly -- these are
 # used directly by the brain module (see src/brain),
