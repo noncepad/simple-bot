@@ -236,8 +236,8 @@ checksum = "fc652a48c352aef3ea3aed32080501cf3ef6ed5da78602a020c991775b0aff04"
 
 [[package]]
 name = "catscope-rust-bot"
-version = "0.6.0"
-source = "git+https://git.noncepad.com/catscope-rust-bot.git?tag=v0.6.0-catscope#c89b161529ae4a89b6e097d16437994632d60370"
+version = "0.6.1"
+source = "git+https://git.noncepad.com/catscope-rust-bot.git?tag=v0.6.1-catscope#f040a68938123b5dd43de12b0751da500f0890c0"
 dependencies = [
  "bincode 2.0.1",
  "bs58",

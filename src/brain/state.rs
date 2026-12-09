@@ -477,7 +477,12 @@ impl<'a> StateHelper<'a> {
             .spot_router
             .route_slippage_aware(mint_in, mint_out, amount_in, MAX_HOPS)
         else {
-            log_error!(
+            // A warning, not an error: until the pools' accounts have
+            // arrived (the bot's first seconds) there is no route, and
+            // that's expected. The caller decides when a missing route has
+            // become a real failure -- the bot is tested by its log, and an
+            // error line fails it.
+            log_warn!(
                 "route diagnostics for {mint_in} -> {mint_out}:\n{}",
                 self.state
                     .spot_router

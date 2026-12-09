@@ -16,15 +16,12 @@ default-members = ["."]
 
 [dependencies]
 simple-bot-wire = { path = "wire" }
-# v0.5.10-catscope carries the minimal root-level target/*.json fixtures
+# v0.6.1-catscope carries the minimal root-level target/*.json fixtures
 # (see catscope-rust-bot's own commit bd0625c) build.rs needs -- earlier
 # tags predate that fix and have nothing for build.rs to read (no
 # contrib/ on this mirror, no target/*.json at the repo root either).
 #
-# TODO: back to a git tag before publishing -- v0.5.29-catscope has no
-# `treasury` module, which src/brain/state.rs needs; a build cloned from
-# GitHub has no ../catscope-rust-bot.
-catscope-rust-bot = { git = "https://git.noncepad.com/catscope-rust-bot.git", tag = "v0.6.0-catscope", default-features = false }
+catscope-rust-bot = { git = "https://git.noncepad.com/catscope-rust-bot.git", tag = "v0.6.1-catscope", default-features = false }
 #catscope-rust-bot = { path = "../catscope-rust-bot", default-features = false }
 # Versions mirror catscope-rust-bot's own Cargo.toml exactly -- these are
 # used directly by the brain module (see src/brain),
