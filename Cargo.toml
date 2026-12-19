@@ -1,6 +1,6 @@
 [package]
 name = "simple-bot"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 
 [lib]
@@ -21,7 +21,7 @@ simple-bot-wire = { path = "wire" }
 # tags predate that fix and have nothing for build.rs to read (no
 # contrib/ on this mirror, no target/*.json at the repo root either).
 #
-catscope-rust-bot = { git = "https://git.noncepad.com/catscope-rust-bot.git", tag = "v0.6.1-catscope", default-features = false }
+catscope-rust-bot = { git = "https://git.noncepad.com/catscope-rust-bot.git", tag = "v0.6.2-catscope", default-features = false }
 #catscope-rust-bot = { path = "../catscope-rust-bot", default-features = false }
 # Versions mirror catscope-rust-bot's own Cargo.toml exactly -- these are
 # used directly by the brain module (see src/brain),
