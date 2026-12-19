@@ -2,6 +2,7 @@ use crate::{
     atl_config,
     brain::{
         Configuration,
+        custom::CustomState,
         message::{CustomMessageInbound, CustomMessageOutbound},
         slot_time::SlotTimeTracker,
     },
@@ -312,7 +313,11 @@ impl<'a> StateHelper<'a> {
             let d = account.body.unwrap_or(&zero);
             self.wallet.on_account(account.header, d);
             if let Some(dex) = self.state.o_dex.as_mut() {
-                dex.on_account(account.header, d);
+                // A pool's new price (or a lending/perp market's state):
+                // CustomState (custom.rs) is where a strategy sees them.
+                if let Some(change) = dex.on_account(account.header, d) {
+                    CustomState::on_state_change(change);
+                }
                 dex.refresh_account_router(account.header.accountid, &mut self.state.spot_router);
             }
         }
@@ -687,7 +692,9 @@ impl<'a> CommitHook for StateHelper<'a> {
     fn on_account(&mut self, header: &Header, body: &[u8]) {
         self.wallet.on_account(header, body);
         if let Some(dex) = self.state.o_dex.as_mut() {
-            dex.on_account(header, body);
+            if let Some(change) = dex.on_account(header, body) {
+                CustomState::on_state_change(change);
+            }
             dex.refresh_account_router(header.accountid, &mut self.state.spot_router);
         }
     }
