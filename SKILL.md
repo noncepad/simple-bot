@@ -203,6 +203,31 @@ compare `AccountId`s with `AccountId`s.
 - In unit tests, use made-up `AccountId`s (`1`, `2`, ...) for the mints and pass
   them in, e.g. build the `StateChange::Spot` with `token_a: 1, token_b: 2`.
 
+## Prices: which way `StateChange::Spot` reads
+
+`StateChange::Spot { token_a, token_b, price }` gives `price` as **token_b per
+token_a, in raw units**: how many base units of `token_b` one base unit of
+`token_a` is worth. An Orca Whirlpool or Raydium CLMM gives `sqrt_price²`, a
+pump.fun curve its SOL reserves over its token reserves; every pool reads the
+same way.
+
+- **The order is the pool's, not your strategy's.** A pool's `token_a` and
+  `token_b` are its own two mints in the order the pool stores them, so SOL can
+  be either one. Check which mint is `token_a`: if your pair comes reversed,
+  the price you want is `1.0 / price`. Code that only handles one order is
+  wrong on half the pools.
+- **Raw units, not whole tokens.** For a price in whole tokens, multiply by
+  `10^(decimals of token_a - decimals of token_b)`. A SOL (9 decimals) / USDC
+  (6 decimals) pool at 150 USDC per SOL gives `price` 0.15 (150e6 / 1e9), and
+  0.15 × 10^3 = 150. Percent changes, moving averages and crossovers need no
+  adjustment, since the decimals cancel. Neither do prices multiplied along a
+  path (SOL→DEVA times DEVA→DEVB), as long as you adjust once at the end.
+- **Not USD.** A USD price needs an anchor; see `pricegraph::TradeRouter`.
+- **In unit tests**, write examples the same way:
+  `Spot { token_a: 1, token_b: 2, price: 4.0 }` means one unit of mint 1 is
+  4.0 units of mint 2, and the same update with the mints swapped carries
+  `price` 0.25.
+
 ## Trading wallet and delegation
 
 flow deploys the bot with two environment variables, both optional:
