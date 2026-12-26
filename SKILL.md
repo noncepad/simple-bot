@@ -194,7 +194,8 @@ compare `AccountId`s with `AccountId`s.
 
 - Turn a pubkey into its `AccountId` with `util::account_id_from_pubkey(&pubkey)`
   (and back with `util::pubkey_from_account_id`). Write the pubkey as its base58
-  text: `Pubkey::from_str_const("So111...")`.
+  text: `Pubkey::from_str_const("So111...")`, never a byte array made from that
+  text (its bytes aren't the key's).
 - Both are host calls that only work in the running bot. Resolve the ids your
   strategy needs at runtime and keep them in your state, as
   `Configuration::set` does for SOL and USDC; not in `Default`, and not in a unit
