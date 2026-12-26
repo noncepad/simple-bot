@@ -236,8 +236,8 @@ checksum = "fc652a48c352aef3ea3aed32080501cf3ef6ed5da78602a020c991775b0aff04"
 
 [[package]]
 name = "catscope-rust-bot"
-version = "0.6.2"
-source = "git+https://git.noncepad.com/catscope-rust-bot.git?tag=v0.6.2-catscope#f2df1efcdaf53c2d11eb8057d956fdc029fc356c"
+version = "0.6.3"
+source = "git+https://git.noncepad.com/catscope-rust-bot.git?tag=v0.6.3-catscope#8371b65051d854abe8db9256320480161d5bca94"
 dependencies = [
  "bincode 2.0.1",
  "bs58",
@@ -1505,7 +1505,7 @@ dependencies = [
 
 [[package]]
 name = "simple-bot"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "catscope-rust-bot",
  "simple-bot-wire",

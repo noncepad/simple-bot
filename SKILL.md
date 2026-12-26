@@ -184,6 +184,24 @@ pub trait EventHandler {
    different static config (different mints, different slippage default,
    etc.).
 
+## Accounts: `AccountId`, not `Pubkey`
+
+The bot names every account by an `AccountId` (`catscope_rust_bot::graph::AccountId`,
+a `u64` the host hands out), not by its `Pubkey`: the mints in
+`StateChange::Spot { token_a, token_b, price }`, the mints `TradeRouter::register_mint`
+takes, an account update's `accountid`, the wallet. A `Pubkey` never equals one, so
+compare `AccountId`s with `AccountId`s.
+
+- Turn a pubkey into its `AccountId` with `util::account_id_from_pubkey(&pubkey)`
+  (and back with `util::pubkey_from_account_id`). Write the pubkey as its base58
+  text: `Pubkey::from_str_const("So111...")`.
+- Both are host calls that only work in the running bot. Resolve the ids your
+  strategy needs at runtime and keep them in your state, as
+  `Configuration::set` does for SOL and USDC; not in `Default`, and not in a unit
+  test, where they abort.
+- In unit tests, use made-up `AccountId`s (`1`, `2`, ...) for the mints and pass
+  them in, e.g. build the `StateChange::Spot` with `token_a: 1, token_b: 2`.
+
 ## Trading wallet and delegation
 
 flow deploys the bot with two environment variables, both optional:
