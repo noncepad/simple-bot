@@ -156,6 +156,12 @@ pub trait EventHandler {
      (wallet/account tracking, `DexState`/`TradeRouter` wiring, an
      empty `evaluate_inner` stub) — add your own fields/logic to it
      rather than starting from scratch.
+   - `State` derives `Default` (`#[derive(Debug, Default)]`); there is
+     no `impl Default for State` to edit. A field you add to `State`
+     needs a type that implements `Default` too: put
+     `#[derive(Debug, Default)]` on your own structs, or write
+     `impl Default` for the struct whose fields don't all have a natural
+     default.
    - Put your entry/exit decision logic in `evaluate_inner()` (or
      whatever you rename it to) — this runs after every event, see
      "Event flow" above.

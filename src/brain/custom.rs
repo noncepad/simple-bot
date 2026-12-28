@@ -4,13 +4,8 @@ use catscope_rust_bot::{log_debug, trader::dex::update::StateChange};
 /// pool, lending market and perp market update the bot's DexState decodes,
 /// from both the low-latency and the committed account paths
 /// (StateHelper::low_latency and CommitHook::on_account in state.rs).
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub(crate) struct CustomState {}
-impl Default for CustomState {
-    fn default() -> Self {
-        Self {}
-    }
-}
 impl CustomState {
     pub(crate) fn on_state_change(change: StateChange) {
         match change {

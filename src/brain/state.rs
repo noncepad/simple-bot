@@ -73,7 +73,7 @@ struct KeypairExtra {
     account_id: AccountId,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub(crate) struct State {
     last_slot: Slot,
     /// Paces every large startup subscription burst across many slots
@@ -95,20 +95,6 @@ pub(crate) struct State {
     /// Test mode (`TEST_TRADES=1`): one round trip through each of the
     /// delegation's pools -- see `brain::testtrades`.
     pub(crate) test_trades: TestTrades,
-}
-
-impl Default for State {
-    fn default() -> Self {
-        Self {
-            last_slot: 0,
-            subscription_queue: SubscriptionQueue::default(),
-            o_rc_keypair: None,
-            o_dex: None,
-            spot_router: TradeRouter::default(),
-            slot_time: SlotTimeTracker::default(),
-            test_trades: TestTrades::default(),
-        }
-    }
 }
 
 impl State {
