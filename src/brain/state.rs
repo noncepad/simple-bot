@@ -5,6 +5,7 @@ use crate::{
         custom::CustomState,
         message::{CustomMessageInbound, CustomMessageOutbound},
         slot_time::SlotTimeTracker,
+        testtrades::TestTrades,
     },
     catscope::witbot::shooter::{Header, Tokenaccountv1},
     drift_config,
@@ -87,10 +88,13 @@ pub(crate) struct State {
     o_dex: Option<DexState>,
     /// Bellman-Ford spot price graph, fed incrementally by `low_latency`/
     /// `CommitHook::on_account`.
-    spot_router: TradeRouter,
+    pub(crate) spot_router: TradeRouter,
     /// Slot time and tx response time, reported every 1000 slots as
     /// `SlotTime` messages -- see `brain::slot_time`.
     slot_time: SlotTimeTracker,
+    /// Test mode (`TEST_TRADES=1`): one round trip through each of the
+    /// delegation's pools -- see `brain::testtrades`.
+    pub(crate) test_trades: TestTrades,
 }
 
 impl Default for State {
@@ -102,12 +106,13 @@ impl Default for State {
             o_dex: None,
             spot_router: TradeRouter::default(),
             slot_time: SlotTimeTracker::default(),
+            test_trades: TestTrades::default(),
         }
     }
 }
 
 impl State {
-    fn wallet(&self) -> Option<AccountId> {
+    pub(crate) fn wallet(&self) -> Option<AccountId> {
         let ke = self.o_rc_keypair.as_ref()?;
         Some(ke.account_id)
     }
@@ -316,6 +321,7 @@ impl<'a> StateHelper<'a> {
                 // A pool's new price (or a lending/perp market's state):
                 // CustomState (custom.rs) is where a strategy sees them.
                 if let Some(change) = dex.on_account(account.header, d) {
+                    self.state.test_trades.on_state_change(&change);
                     CustomState::on_state_change(change);
                 }
                 dex.refresh_account_router(account.header.accountid, &mut self.state.spot_router);
@@ -357,6 +363,9 @@ impl<'a> StateHelper<'a> {
         if self.state.o_dex.is_none() {
             return;
         }
+        // Test mode, off unless TEST_TRADES=1 -- see brain::testtrades.
+        // Before the drain below, so a leg it queues goes out now.
+        self.tick_test_trades();
 
         // Drains whatever this evaluate() call (or `on_message`'s Wallet
         // arm) built onto self.wallet and actually sends it -- same tail
@@ -629,7 +638,6 @@ impl<'a> StateHelper<'a> {
         }
         Ok(())
     }
-
 }
 
 /// Whether `pubkey`'s signature is one `rules` asks for.
@@ -693,6 +701,7 @@ impl<'a> CommitHook for StateHelper<'a> {
         self.wallet.on_account(header, body);
         if let Some(dex) = self.state.o_dex.as_mut() {
             if let Some(change) = dex.on_account(header, body) {
+                self.state.test_trades.on_state_change(&change);
                 CustomState::on_state_change(change);
             }
             dex.refresh_account_router(header.accountid, &mut self.state.spot_router);
@@ -748,10 +757,15 @@ mod tests {
 
     #[test]
     fn only_the_authorizer_authorizes() {
-        let (a, b) = (Pubkey::new_from_array([1; 32]), Pubkey::new_from_array([2; 32]));
+        let (a, b) = (
+            Pubkey::new_from_array([1; 32]),
+            Pubkey::new_from_array([2; 32]),
+        );
         let rules = [
             treasury::Rule::BalanceConstraint { max_balance: 1 },
-            treasury::Rule::Authorization { authorizer: a.to_bytes() },
+            treasury::Rule::Authorization {
+                authorizer: a.to_bytes(),
+            },
         ];
         assert!(authorizes(&rules, &a));
         assert!(!authorizes(&rules, &b));

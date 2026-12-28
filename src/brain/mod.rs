@@ -42,6 +42,7 @@ pub(crate) mod custom;
 pub(crate) mod message;
 pub(crate) mod slot_time;
 pub(crate) mod state;
+pub(crate) mod testtrades;
 
 pub struct StrategyV1Hook {
     nonce: Rc<UnsafeCell<u32>>,

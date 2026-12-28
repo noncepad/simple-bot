@@ -222,6 +222,13 @@ same way.
   0.15 × 10^3 = 150. Percent changes, moving averages and crossovers need no
   adjustment, since the decimals cancel. Neither do prices multiplied along a
   path (SOL→DEVA times DEVA→DEVB), as long as you adjust once at the end.
+- **The other way round is `1.0 / price`, between your own tokens too.** For
+  a pool whose token_a is X and token_b is Y, `price` is Y per X; X per Y is
+  `1.0 / price`. In a chain, multiply values whose units cancel: SOL per Y =
+  SOL per X × X per Y. A pool with token_a X at `price` 2.0 means one X is 2.0
+  Y, so one Y is 0.5 X - SOL per Y is SOL per X × 0.5, not × 2.0. Write every
+  price with its direction ("SOL per X"), and check examples against the
+  pool's real price.
 - **Not USD.** A USD price needs an anchor; see `pricegraph::TradeRouter`.
 - **In unit tests**, write examples the same way:
   `Spot { token_a: 1, token_b: 2, price: 4.0 }` means one unit of mint 1 is
@@ -254,6 +261,18 @@ Keep a strategy working both ways:
   traded.
 - Only swaps on a dex with a treasury adapter (`treasury::has_adapter`) go
   through a delegation, so nothing else does: no lending, perps or transfers.
+
+## Test mode (`TEST_TRADES=1`)
+
+A third environment variable, `TEST_TRADES=1`, makes the bot buy and sell once
+in every pool of its delegation: from SOL into each pool's other mint and back
+(SOL→DEVA, DEVA→DEVB, DEVB→DEVA, DEVA→SOL), each swap spending what the one
+before it received. It's how flow checks the bot can enter and exit positions,
+so a strategy never needs test trades of its own. It is `brain::testtrades`,
+called from `evaluate_inner` as `self.tick_test_trades()` before the
+send-queue drain. Keep that call, and its `test_trades.on_state_change` calls
+next to `CustomState::on_state_change`: without `TEST_TRADES` they do nothing.
+Its log lines start with `test-trade:`.
 
 ## Data build-time dependency (why `cargo build` might fail with "file not found")
 
