@@ -67,31 +67,33 @@ fn build_liquidity_router() -> router::Router {
 }
 
 #[derive(Debug)]
-struct KeypairExtra {
+pub(crate) struct KeypairExtra {
     #[allow(dead_code)]
-    rc_keypair: Rc<UnsafeCell<Keypair>>,
-    account_id: AccountId,
+    pub(crate) rc_keypair: Rc<UnsafeCell<Keypair>>,
+    pub(crate) account_id: AccountId,
 }
 
+// Every field is pub(crate): the bot is one crate, and a strategy's code
+// in another module of brain (strategy.rs, say) reads them.
 #[derive(Debug, Default)]
 pub(crate) struct State {
-    last_slot: Slot,
+    pub(crate) last_slot: Slot,
     /// Paces every large startup subscription burst across many slots
     /// instead of firing them all in one blocking `bulk_subscribe` call
     /// -- see [`SubscriptionQueue`]'s own doc comment. Drained by
     /// [`MAX_SUBSCRIBES_PER_SLOT`] requests per slot from
     /// `CommitHook::finish`.
-    subscription_queue: SubscriptionQueue,
-    o_rc_keypair: Option<KeypairExtra>,
+    pub(crate) subscription_queue: SubscriptionQueue,
+    pub(crate) o_rc_keypair: Option<KeypairExtra>,
     /// Spot-market execution hook -- see this module's doc comment and
     /// `StateHelper::execute_spot_leg`. `None` until `on_load`.
-    o_dex: Option<DexState>,
+    pub(crate) o_dex: Option<DexState>,
     /// Bellman-Ford spot price graph, fed incrementally by `low_latency`/
     /// `CommitHook::on_account`.
     pub(crate) spot_router: TradeRouter,
     /// Slot time and tx response time, reported every 1000 slots as
     /// `SlotTime` messages -- see `brain::slot_time`.
-    slot_time: SlotTimeTracker,
+    pub(crate) slot_time: SlotTimeTracker,
     /// Test mode (`TEST_TRADES=1`): one round trip through each of the
     /// delegation's pools -- see `brain::testtrades`.
     pub(crate) test_trades: TestTrades,
