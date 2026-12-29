@@ -280,6 +280,22 @@ send-queue drain. Keep that call, and its `test_trades.on_state_change` calls
 next to `CustomState::on_state_change`: without `TEST_TRADES` they do nothing.
 Its log lines start with `test-trade:`.
 
+## Signals and the summary (`brain::summary`)
+
+A strategy is built in two steps: first it reads the market and decides its
+trades without placing any, then it places them. In the first step, log each
+trade it would make with `self.state.summary.signal(action, token, details)`:
+`action` is the kind of trade (`enter`, `exit`, `stop_loss`, ...), `token` the
+mint's base58 text, and `details` name=value pairs such as
+`"price_sol=0.00100001 reason=cross_up"`. It logs
+`signal: action=enter token=<mint> price_sol=0.00100001 reason=cross_up` and
+counts it. Once a minute the template logs a `summary:` line on its own: the
+account updates and transactions the bot has seen, and the signals of each
+kind, as `summary: accounts=1520 transactions=12 signals=3 hit_enter=2
+hit_exit=1`. A run with no signal still shows the bot saw the market. When the
+strategy trades for real, keep logging the signal where it decides, then make
+the swap.
+
 ## Data build-time dependency (why `cargo build` might fail with "file not found")
 
 `catscope-rust-bot`'s `build.rs` bakes several tables (pool lists, mint

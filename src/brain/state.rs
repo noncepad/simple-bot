@@ -5,6 +5,7 @@ use crate::{
         custom::CustomState,
         message::{CustomMessageInbound, CustomMessageOutbound},
         slot_time::SlotTimeTracker,
+        summary::Summary,
         testtrades::TestTrades,
     },
     catscope::witbot::shooter::{Header, Tokenaccountv1},
@@ -97,6 +98,9 @@ pub(crate) struct State {
     /// Test mode (`TEST_TRADES=1`): one round trip through each of the
     /// delegation's pools -- see `brain::testtrades`.
     pub(crate) test_trades: TestTrades,
+    /// Account updates and transactions seen, against the signals the
+    /// strategy logged -- see `brain::summary`.
+    pub(crate) summary: Summary,
 }
 
 impl State {
@@ -303,6 +307,7 @@ impl<'a> StateHelper<'a> {
         }
         let zero = [];
         while let Some(account) = llap.account() {
+            self.state.summary.on_account();
             let d = account.body.unwrap_or(&zero);
             self.wallet.on_account(account.header, d);
             if let Some(dex) = self.state.o_dex.as_mut() {
@@ -322,6 +327,7 @@ impl<'a> StateHelper<'a> {
         // how long each takes to show up in an update.
         let now = now_ms();
         while let Some((tx, _)) = transaction_list.transaction() {
+            self.state.summary.on_transaction();
             self.state.slot_time.on_tx_seen(tx.signature, now);
         }
     }
@@ -351,6 +357,8 @@ impl<'a> StateHelper<'a> {
         if self.state.o_dex.is_none() {
             return;
         }
+        // A summary: line once a minute -- see brain::summary.
+        self.state.summary.tick(now_ms());
         // Test mode, off unless TEST_TRADES=1 -- see brain::testtrades.
         // Before the drain below, so a leg it queues goes out now.
         self.tick_test_trades();
@@ -686,6 +694,7 @@ impl<'a> CommitHook for StateHelper<'a> {
     }
 
     fn on_account(&mut self, header: &Header, body: &[u8]) {
+        self.state.summary.on_account();
         self.wallet.on_account(header, body);
         if let Some(dex) = self.state.o_dex.as_mut() {
             if let Some(change) = dex.on_account(header, body) {
