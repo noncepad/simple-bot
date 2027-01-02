@@ -44,7 +44,8 @@ pub(crate) mod routerprice;
 pub(crate) mod slot_time;
 pub(crate) mod state;
 pub(crate) mod summary;
-pub(crate) mod testtrades;
+pub mod testmode;
+pub(crate) mod testscenario;
 
 pub struct StrategyV1Hook {
     nonce: Rc<UnsafeCell<u32>>,
@@ -175,6 +176,14 @@ impl EventHandler for StrategyV1Hook {
             log_warn!("strategyv1: outbound flush returned");
         }
         parser.outbound.replace(outbound);
+        // Test mode's test has ended: stop the event loop, its log lines
+        // out first. `Component::run` (src/lib.rs) exits with its result.
+        if testmode::verdict().is_some() {
+            crate::util::packet_holder().p.flush();
+            return Err(CatscopeGuestError::Unknown(String::from(
+                "test mode: the test ended",
+            )));
+        }
         Ok(())
     }
 

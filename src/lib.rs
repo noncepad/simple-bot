@@ -27,6 +27,12 @@ impl Guest for Component {
         let sampler = Rc::new(RefCell::new(b));
 
         let r = run(sampler, l_arg);
+        // Test mode (TEST_MODE=true): the test ended the event loop, and
+        // its result is the bot's exit - a clean one for a pass, "nonzero
+        // bot exit" for a fail. See brain::testmode.
+        if let Some(passed) = brain::testmode::verdict() {
+            return if passed { Ok(()) } else { Err(()) };
+        }
         if let Err(e) = r {
             panic!("program exited with error: {e}")
         }

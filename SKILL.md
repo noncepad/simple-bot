@@ -268,17 +268,27 @@ Keep a strategy working both ways:
 - Only swaps on a dex with a treasury adapter (`treasury::has_adapter`) go
   through a delegation, so nothing else does: no lending, perps or transfers.
 
-## Test mode (`TEST_TRADES=1`)
+## Test mode (`TEST_MODE=true`)
 
-A third environment variable, `TEST_TRADES=1`, makes the bot buy and sell once
-in every pool of its delegation: from SOL into each pool's other mint and back
-(SOL→DEVA, DEVA→DEVB, DEVB→DEVA, DEVA→SOL), each swap spending what the one
-before it received. It's how flow checks the bot can enter and exit positions,
-so a strategy never needs test trades of its own. It is `brain::testtrades`,
-called from `evaluate_inner` as `self.tick_test_trades()` before the
-send-queue drain. Keep that call, and its `test_trades.on_state_change` calls
-next to `CustomState::on_state_change`: without `TEST_TRADES` they do nothing.
-Its log lines start with `test-trade:`.
+flow's test-trades test deploys the bot with `TEST_MODE=true`. The bot then
+runs the strategy's own test of its trades, in `src/brain/testscenario.rs` -
+**that file is the strategy's to write**: enter a small position in the
+pools and tokens the strategy trades, exit it, and end the test with
+`self.test_pass(why)` or `self.test_fail(why)`. It runs once per evaluation
+(`run_test_scenario`), one step per call, its state in `TestScenario`. Send
+swaps with `self.test_send(mint_in, mint_out, amount)`, read what the bot
+holds with `self.test_balance(mint)` (and `self.test_watch(&[mint])` before
+trading into a token other than SOL or USDC). The shipped example trades SOL
+into USDC and back.
+
+The test must end itself within `TEST_DURATION` (5 minutes; set it longer
+only if the test needs it, at most 20). When it ends, the bot stops: a clean
+exit for a pass, a nonzero exit for a fail. flow fails the test if the bot
+exits nonzero, if it is still running when flow's limit runs out, or if it
+submitted no trade. The plumbing is `src/brain/testmode.rs`, called from
+`evaluate_inner` as `self.tick_test_mode()` before the send-queue drain; keep
+that call. Without `TEST_MODE` it does nothing. Its log lines start with
+`test-mode:`.
 
 ## Router prices (`PRICE_TOKENS`)
 

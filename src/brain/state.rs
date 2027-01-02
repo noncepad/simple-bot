@@ -7,7 +7,8 @@ use crate::{
         routerprice::RouterPrices,
         slot_time::SlotTimeTracker,
         summary::Summary,
-        testtrades::TestTrades,
+        testmode::TestMode,
+        testscenario::TestScenario,
     },
     catscope::witbot::shooter::{Header, Tokenaccountv1},
     drift_config,
@@ -96,9 +97,11 @@ pub(crate) struct State {
     /// Slot time and tx response time, reported every 1000 slots as
     /// `SlotTime` messages -- see `brain::slot_time`.
     pub(crate) slot_time: SlotTimeTracker,
-    /// Test mode (`TEST_TRADES=1`): one round trip through each of the
-    /// delegation's pools -- see `brain::testtrades`.
-    pub(crate) test_trades: TestTrades,
+    /// Test mode (`TEST_MODE=true`): the clock of the strategy's test of
+    /// its trades -- see `brain::testmode`.
+    pub(crate) test_mode: TestMode,
+    /// The strategy's test's own progress -- see `brain::testscenario`.
+    pub(crate) test_scenario: TestScenario,
     /// Account updates and transactions seen, against the signals the
     /// strategy logged -- see `brain::summary`.
     pub(crate) summary: Summary,
@@ -319,7 +322,6 @@ impl<'a> StateHelper<'a> {
                 // A pool's new price (or a lending/perp market's state):
                 // CustomState (custom.rs) is where a strategy sees them.
                 if let Some(change) = dex.on_account(account.header, d) {
-                    self.state.test_trades.on_state_change(&change);
                     CustomState::on_state_change(change);
                 }
                 dex.refresh_account_router(account.header.accountid, &mut self.state.spot_router);
@@ -367,9 +369,10 @@ impl<'a> StateHelper<'a> {
         // router-price: lines, only with PRICE_TOKENS -- see
         // brain::routerprice.
         self.tick_router_prices(now_ms());
-        // Test mode, off unless TEST_TRADES=1 -- see brain::testtrades.
-        // Before the drain below, so a leg it queues goes out now.
-        self.tick_test_trades();
+        // Test mode, off unless TEST_MODE=true -- see brain::testmode
+        // and the strategy's test, brain::testscenario. Before the drain
+        // below, so a swap it queues goes out now.
+        self.tick_test_mode();
 
         // Drains whatever this evaluate() call (or `on_message`'s Wallet
         // arm) built onto self.wallet and actually sends it -- same tail
@@ -706,7 +709,6 @@ impl<'a> CommitHook for StateHelper<'a> {
         self.wallet.on_account(header, body);
         if let Some(dex) = self.state.o_dex.as_mut() {
             if let Some(change) = dex.on_account(header, body) {
-                self.state.test_trades.on_state_change(&change);
                 CustomState::on_state_change(change);
             }
             dex.refresh_account_router(header.accountid, &mut self.state.spot_router);
