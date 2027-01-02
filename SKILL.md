@@ -280,6 +280,19 @@ send-queue drain. Keep that call, and its `test_trades.on_state_change` calls
 next to `CustomState::on_state_change`: without `TEST_TRADES` they do nothing.
 Its log lines start with `test-trade:`.
 
+## Router prices (`PRICE_TOKENS`)
+
+flow's read-data test deploys the bot with `PRICE_TOKENS` naming the tokens
+the feature reads (`<mint>:<decimals>,...`). Every 30 seconds the template
+logs what one whole token of each is worth in SOL by the bot's own price
+graph, as `router-price: token=<mint> price_sol=0.0012345`: the
+liquidity-weighted median over the live pools of the pair
+(`TradeRouter::liquidity_weighted_median_price`). The test checks the
+`price_sol` of the strategy's `data:` lines against it. It is
+`brain::routerprice`, called from `evaluate_inner` as
+`self.tick_router_prices(now_ms())`: keep that call. Without `PRICE_TOKENS` it
+does nothing.
+
 ## Signals and the summary (`brain::summary`)
 
 A strategy is built in two steps: first it reads the market and decides its

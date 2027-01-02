@@ -40,6 +40,7 @@ use std::{cell::UnsafeCell, collections::VecDeque, rc::Rc};
 pub(crate) mod configuration;
 pub(crate) mod custom;
 pub(crate) mod message;
+pub(crate) mod routerprice;
 pub(crate) mod slot_time;
 pub(crate) mod state;
 pub(crate) mod summary;

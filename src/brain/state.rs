@@ -4,6 +4,7 @@ use crate::{
         Configuration,
         custom::CustomState,
         message::{CustomMessageInbound, CustomMessageOutbound},
+        routerprice::RouterPrices,
         slot_time::SlotTimeTracker,
         summary::Summary,
         testtrades::TestTrades,
@@ -101,6 +102,10 @@ pub(crate) struct State {
     /// Account updates and transactions seen, against the signals the
     /// strategy logged -- see `brain::summary`.
     pub(crate) summary: Summary,
+    /// The bot's own price of each token `PRICE_TOKENS` names, logged as
+    /// `router-price:` lines for flow's read-data test -- see
+    /// `brain::routerprice`.
+    pub(crate) router_prices: RouterPrices,
 }
 
 impl State {
@@ -359,6 +364,9 @@ impl<'a> StateHelper<'a> {
         }
         // A summary: line once a minute -- see brain::summary.
         self.state.summary.tick(now_ms());
+        // router-price: lines, only with PRICE_TOKENS -- see
+        // brain::routerprice.
+        self.tick_router_prices(now_ms());
         // Test mode, off unless TEST_TRADES=1 -- see brain::testtrades.
         // Before the drain below, so a leg it queues goes out now.
         self.tick_test_trades();
